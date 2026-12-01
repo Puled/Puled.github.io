@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>Macbook air m1</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      background-repeat: no-repeat;
+      background-size: cover;
+      background-position: 50% 50%;
+    }
+
+    .message {
+      margin: 1.5rem;
+      padding: 0.75rem 1rem;
+      border-radius: 0.75rem;
+      background: rgb(0 0 0 / 15%);
+      color: white;
+      font: 700 1.8rem/1.5 system-ui, sans-serif;
+      text-align: center;
+      backdrop-filter: blur(8px);
+    }
+
+    @media (pointer: coarse), (orientation: portrait) {
+      body { touch-action: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="message">我在使用 Macbook air m1</main>
+
+  <script>
+    const images = {
+      dawn: "images/dawn.jpg",
+      dark: "images/dark.jpg",
+      morning: "images/morning.jpg",
+      noon: "images/noon.jpg",
+      afternoon: "images/afternoon.jpg",
+      evening: "images/evening.jpg"
+    };
+
+    const darkMode = window.matchMedia("(prefers-color-scheme: dark)");
+    const canDrag = window.matchMedia("(pointer: coarse), (orientation: portrait)");
+    const loadedImages = {};
+    let currentPeriod = "";
+    let dragX = 0;
+    let dragY = 0;
+    let pointerStart = null;
+    let frame = 0;
+
+    function getPeriod(hour) {
+      if (darkMode.matches || hour < 5 || hour >= 20) return "dark";
+      if (hour < 7) return "dawn";
+      if (hour < 11) return "morning";
+      if (hour < 14) return "noon";
+      if (hour < 17) return "afternoon";
+      return "evening";
+    }
+
+    function renderPosition() {
+      frame = 0;
+      const image = loadedImages[currentPeriod];
+      if (!image) return;
+
+      const scale = Math.max(
+        window.innerWidth / image.naturalWidth,
+        window.innerHeight / image.naturalHeight
+      );
+      const maxX = Math.max(0, (image.naturalWidth * scale - window.innerWidth) / 2);
+      const maxY = Math.max(0, (image.naturalHeight * scale - window.innerHeight) / 2);
+
+      dragX = Math.max(-maxX, Math.min(maxX, dragX));
+      dragY = Math.max(-maxY, Math.min(maxY, dragY));
+
+      document.body.style.backgroundPosition =
+        `calc(50% + ${dragX}px) calc(50% + ${dragY}px)`;
+    }
+
+    function scheduleRender() {
+      if (!frame) frame = requestAnimationFrame(renderPosition);
+    }
+
+    function updateBackground() {
+      const period = getPeriod(new Date().getHours());
+      if (period === currentPeriod) return;
+
+      currentPeriod = period;
+      dragX = 0;
+      dragY = 0;
+      document.body.style.backgroundImage = `url("${images[period]}")`;
+      scheduleRender();
+    }
+
+    Object.entries(images).forEach(([period, src]) => {
+      const image = new Image();
+      image.onload = () => {
+        loadedImages[period] = image;
+        if (period === currentPeriod) scheduleRender();
+      };
+      image.src = src;
+    });
+
+    document.body.addEventListener("pointerdown", (event) => {
+      if (!canDrag.matches || !event.isPrimary) return;
+
+      pointerStart = {
+        x: event.clientX,
+        y: event.clientY,
+        dragX,
+        dragY
+      };
+      document.body.setPointerCapture(event.pointerId);
+    });
+
+    document.body.addEventListener("pointermove", (event) => {
+      if (!pointerStart) return;
+
+      dragX = pointerStart.dragX + event.clientX - pointerStart.x;
+      dragY = pointerStart.dragY + event.clientY - pointerStart.y;
+      scheduleRender();
+    });
+
+    function stopDragging() {
+      pointerStart = null;
+    }
+
+    document.body.addEventListener("pointerup", stopDragging);
+    document.body.addEventListener("pointercancel", stopDragging);
+    window.addEventListener("resize", scheduleRender);
+
+    updateBackground();
+    window.setInterval(updateBackground, 60_000);
+    darkMode.addEventListener("change", updateBackground);
+  </script>
+</body>
+</html>
