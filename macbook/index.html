@@ -17,35 +17,63 @@
     }
 
     body {
+      position: relative;
       display: grid;
       place-items: center;
-      background-repeat: no-repeat;
-      background-size: cover;
-      background-position: 50% 50%;
     }
 
+    #background {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background: var(--tile, #17191d);
+      pointer-events: none;
+    }
+
+    #background img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: var(--background-position, 50% 50%);
+      opacity: 0;
+      transition: opacity 1000ms ease-in-out;
+      will-change: opacity;
+    }
+
+    #background img.is-active { opacity: 1; }
+
     .message {
-      margin: 1.5rem;
-      padding: 0.75rem 1rem;
+      z-index: 1;
+      padding: 1rem 1.9rem;
       border-radius: 0.75rem;
-      background: rgb(0 0 0 / 15%);
+      background: rgb(0 0 0 / 40%);
       color: white;
-      font: 700 1.8rem/1.5 system-ui, sans-serif;
+      font: 700 1.8rem/1.5 system-ui, apple-system, sans-serif;
       text-align: center;
-      backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px);
     }
 
     @media (pointer: coarse), (orientation: portrait) {
       body { touch-action: none; }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      #background img { transition-duration: 150ms; }
+    }
   </style>
 </head>
 <body>
+  <div id="background" aria-hidden="true">
+    <img alt="">
+    <img alt="">
+  </div>
   <main class="message">我在使用 Macbook air m1</main>
 
   <script>
     const images = {
-      dawn: "images/dawn.jpg",
       dark: "images/dark.jpg",
       morning: "images/morning.jpg",
       noon: "images/noon.jpg",
@@ -53,97 +81,175 @@
       evening: "images/evening.jpg"
     };
 
-    const darkMode = window.matchMedia("(prefers-color-scheme: dark)");
-    const canDrag = window.matchMedia("(pointer: coarse), (orientation: portrait)");
-    const loadedImages = {};
-    let currentPeriod = "";
+    const fallbackTiles = {
+      dark: "#273044",
+      morning: "#395159",
+      noon: "#27597d",
+      afternoon: "#39484f",
+      evening: "#352447"
+    };
+
+    const background = document.querySelector("#background");
+    const backgroundImages = [...background.querySelectorAll("img")];
+    const darkMode = matchMedia("(prefers-color-scheme: dark)");
+    const canDrag = matchMedia("(pointer: coarse), (orientation: portrait)");
+    const imageCache = new Map();
+    let activeLayer = 0;
+    let activeImage = null;
+
+    let period = "";
+    let version = 0;
     let dragX = 0;
     let dragY = 0;
     let pointerStart = null;
     let frame = 0;
 
-    function getPeriod(hour) {
-      if (darkMode.matches || hour < 5 || hour >= 20) return "dark";
-      if (hour < 7) return "dawn";
+    function getPeriod() {
+      const hour = new Date().getHours();
+      if (darkMode.matches || hour < 6) return "dark";
       if (hour < 11) return "morning";
       if (hour < 14) return "noon";
-      if (hour < 17) return "afternoon";
+      if (hour < 18) return "afternoon";
       return "evening";
     }
 
-    function renderPosition() {
-      frame = 0;
-      const image = loadedImages[currentPeriod];
-      if (!image) return;
+    function loadImage(name) {
+      if (!imageCache.has(name)) {
+        const image = new Image();
+        image.decoding = "async";
+        image.src = images[name];
 
-      const scale = Math.max(
-        window.innerWidth / image.naturalWidth,
-        window.innerHeight / image.naturalHeight
-      );
-      const maxX = Math.max(0, (image.naturalWidth * scale - window.innerWidth) / 2);
-      const maxY = Math.max(0, (image.naturalHeight * scale - window.innerHeight) / 2);
-
-      dragX = Math.max(-maxX, Math.min(maxX, dragX));
-      dragY = Math.max(-maxY, Math.min(maxY, dragY));
-
-      document.body.style.backgroundPosition =
-        `calc(50% + ${dragX}px) calc(50% + ${dragY}px)`;
+        imageCache.set(name, image.decode().then(() => image).catch(() => {
+          imageCache.delete(name);
+          throw new Error(`Could not load ${images[name]}`);
+        }));
+      }
+      return imageCache.get(name);
     }
+
+    function getTile(image) {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 3;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.drawImage(image, 0, 0, 3, 3);
+
+        const pixels = context.getImageData(0, 0, 3, 3).data;
+        const center = [...pixels.slice(16, 19)];
+        const outer = [];
+
+        for (let i = 0; i < 9; i++) {
+          if (i !== 4) outer.push(...pixels.slice(i * 4, i * 4 + 3));
+        }
+
+        const average = [0, 1, 2].map((channel) =>
+          Math.round(outer.filter((_, i) => i % 3 === channel)
+            .reduce((sum, value) => sum + value, 0) / 8)
+        );
+        const rgb = (color) => `rgb(${color.join(" ")})`;
+
+        return `radial-gradient(circle at 50% 45%, ${rgb(center)}, ${rgb(average)} 85%)`;
+      } catch {
+        return fallbackTiles[period];
+      }
+    }
+      function renderPosition() {
+        frame = 0;
+        const image = activeImage;
+        if (!image?.naturalWidth) return;
+
+        const scale = Math.max(
+          innerWidth / image.naturalWidth,
+          innerHeight / image.naturalHeight
+        );
+
+        const maxX = Math.max(0, (image.naturalWidth * scale - innerWidth) / 2);
+        const maxY = Math.max(0, (image.naturalHeight * scale - innerHeight) / 2);
+
+        dragX = Math.max(-maxX, Math.min(maxX, dragX));
+        dragY = Math.max(-maxY, Math.min(maxY, dragY));
+
+        background.style.setProperty(
+          "--background-position",
+          `calc(50% + ${dragX}px) calc(50% + ${dragY}px)`
+        );
+      }
 
     function scheduleRender() {
       if (!frame) frame = requestAnimationFrame(renderPosition);
     }
 
-    function updateBackground() {
-      const period = getPeriod(new Date().getHours());
-      if (period === currentPeriod) return;
+    async function updateBackground() {
+      const nextPeriod = getPeriod();
+      if (nextPeriod === period) return;
 
-      currentPeriod = period;
-      dragX = 0;
-      dragY = 0;
-      document.body.style.backgroundImage = `url("${images[period]}")`;
-      scheduleRender();
+      period = nextPeriod;
+      const currentVersion = ++version;
+      dragX = dragY = 0;
+      background.classList.remove("is-ready");
+      document.body.style.setProperty("--tile", fallbackTiles[period]);
+
+      try {
+        const image = await loadImage(period);
+        if (currentVersion !== version) return;
+
+        activeImage = image;
+        document.body.style.setProperty("--tile", getTile(image));
+
+        const nextLayer = 1 - activeLayer;
+        backgroundImages[nextLayer].src = image.src;
+        scheduleRender();
+
+        requestAnimationFrame(() => {
+          if (currentVersion !== version) return;
+          backgroundImages[activeLayer].classList.remove("is-active");
+          backgroundImages[nextLayer].classList.add("is-active");
+          activeLayer = nextLayer;
+        });
+      } catch {
+        if (!activeImage) {
+          document.body.style.setProperty("--tile", fallbackTiles[period]);
+        }
+        // Keep the soft color tile visible if loading fails.
+      }
     }
 
-    Object.entries(images).forEach(([period, src]) => {
-      const image = new Image();
-      image.onload = () => {
-        loadedImages[period] = image;
-        if (period === currentPeriod) scheduleRender();
-      };
-      image.src = src;
-    });
+    function preloadImages() {
+      Object.keys(images).forEach((name) => {
+        if (name !== period) loadImage(name).catch(() => {});
+      });
+    }
 
     document.body.addEventListener("pointerdown", (event) => {
       if (!canDrag.matches || !event.isPrimary) return;
-
-      pointerStart = {
-        x: event.clientX,
-        y: event.clientY,
-        dragX,
-        dragY
-      };
+      pointerStart = { x: event.clientX, y: event.clientY, dragX, dragY };
       document.body.setPointerCapture(event.pointerId);
     });
 
     document.body.addEventListener("pointermove", (event) => {
       if (!pointerStart) return;
-
       dragX = pointerStart.dragX + event.clientX - pointerStart.x;
       dragY = pointerStart.dragY + event.clientY - pointerStart.y;
       scheduleRender();
     });
 
-    function stopDragging() {
-      pointerStart = null;
-    }
-
-    document.body.addEventListener("pointerup", stopDragging);
-    document.body.addEventListener("pointercancel", stopDragging);
+    document.body.addEventListener("pointerup", () => { pointerStart = null; });
+    document.body.addEventListener("pointercancel", () => { pointerStart = null; });
     window.addEventListener("resize", scheduleRender);
 
-    updateBackground();
-    window.setInterval(updateBackground, 60_000);
+    document.addEventListener("visibilitychange", () => {
+     if (!document.hidden) updateBackground();
+    });
+
+    updateBackground().then(() => {
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(preloadImages, { timeout: 2500 });
+      } else {
+        setTimeout(preloadImages, 1500);
+      }
+    });
+
+    setInterval(updateBackground, 60_000);
     darkMode.addEventListener("change", updateBackground);
   </script>
 </body>
