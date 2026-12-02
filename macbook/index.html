@@ -13,7 +13,6 @@
       height: 100%;
       margin: 0;
       overflow: hidden;
-      background: #000;
     }
 
     body {
@@ -27,7 +26,7 @@
       inset: 0;
       z-index: 0;
       overflow: hidden;
-      background: var(--tile, #17191d);
+      background: var(--tile, #000000);
       pointer-events: none;
     }
 
@@ -82,11 +81,11 @@
     };
 
     const fallbackTiles = {
-      dark: "#273044",
-      morning: "#395159",
-      noon: "#27597d",
-      afternoon: "#39484f",
-      evening: "#352447"
+      dark: "#0e1323",
+      morning: "#1f2a3d",
+      noon: "#202939",
+      afternoon: "#20232c",
+      evening: "#12192b"
     };
 
     const background = document.querySelector("#background");
